@@ -2,13 +2,19 @@ repos:
   - repo: https://github.com/dnephin/pre-commit-golang
     rev: v0.4.0
     hooks:
-      - id: gofmt
-      - id: goimports
+      - id: go-fmt
+      - id: go-imports
 
   - repo: https://github.com/golangci/golangci-lint
-    rev: v1.59.0
+    rev: v2.12.2
     hooks:
-      - id: golangci-lint
+      - id: golangci-lint-config-verify
+      - id: golangci-lint-full
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
 
   - repo: local
     hooks:
