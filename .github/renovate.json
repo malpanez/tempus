@@ -145,8 +145,9 @@
       "automerge": false
     },
     {
-      "description": "buildkit only runs in release.yml on a tag, so no PR check exercises a bump: review before merge",
+      "description": "buildkit only runs in release.yml on a tag, so no PR check exercises a bump: review before merge. Own group so the automerged non-major group is not held back",
       "matchPackageNames": ["moby/buildkit"],
+      "groupName": "buildkit",
       "automerge": false
     }
   ],

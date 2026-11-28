@@ -17,22 +17,28 @@ include breaking changes, listed explicitly below).
   digest ignored go.mod's toolchain line and stayed on 1.26.8) and the
   runtime base moves from `alpine:3.21` (end of life 2026-11-01) to
   `alpine:3.24`. Both are pinned by digest.
-- **CI/CD supply chain.** Every GitHub Action runs on a Node 24 release
-  pinned by commit SHA; gosec and TruffleHog moved from branch commits to
-  releases, and the TruffleHog image is pinned by digest. Release jobs no
+- **CI/CD supply chain.** Every GitHub Action is pinned by commit SHA and
+  the JavaScript actions run on Node 24; gosec and TruffleHog moved from
+  branch commits to releases, and the TruffleHog image is pinned by digest.
+  Release jobs no
   longer persist checkout credentials, take tag-derived values through
   `env:` instead of interpolating them into scripts, and skip the setup-go
   cache. The buildkit image that builds the release container is pinned by
   digest. Renovate waits 14 days before proposing a release (security fixes
   excepted).
-- **Secret scanning in CI.** The Lint job scans the commits under test with
-  gitleaks; previously the pre-commit hook only covered staged changes.
+- **Secret scanning.** gitleaks runs as a pre-commit hook and, in CI, the
+  Lint job scans the commits under test.
 
 ### Fixed
 
-- **`tempus init` output directory check.** The writability probe no longer
-  leaves a `.tempus-test-*` file behind silently: if the test file cannot be
-  cleaned up, the directory is rejected with a message naming the file.
+- **Installer.** `scripts/install.bash` requested an asset name no release
+  publishes, so it saved the 404 page, installed it as `tempus` and reported
+  success. It now downloads the release archive and its `.sha256`, verifies
+  the checksum, installs the binary with mode 0755, and refuses non-HTTPS
+  transfers (`curl --proto =https --tlsv1.2 -f`).
+- **`tempus init` output directory check.** A failure to clean up the
+  writability probe file is now reported, rejecting the directory with a
+  message naming the `.tempus-test-*` file, instead of being ignored.
 
 ### Changed
 
