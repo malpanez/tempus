@@ -127,12 +127,6 @@
       "matchPackageNames": ["go", "golang"],
       "matchDatasources": ["golang-version", "docker"],
       "separateMinorPatch": true
-    },
-    {
-      "description": "tools/gitleaks only pins the gitleaks tool: its transitive requires follow gitleaks' own go.mod, never bumped on their own",
-      "matchFileNames": ["tools/gitleaks/go.mod"],
-      "matchPackageNames": ["!github.com/zricethezav/gitleaks/v8"],
-      "enabled": false
     }
   ],
   "prConcurrentLimit": 3,
