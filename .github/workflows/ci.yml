@@ -12,9 +12,10 @@ on:
   workflow_dispatch:
 
 # Least privilege: every job in this workflow is read-only. It only checks out
-# code, sets up Go, lints, builds, and uploads artifacts/coverage — codecov
-# authenticates with CODECOV_TOKEN and its PR comments come from the Codecov
-# GitHub App, not from GITHUB_TOKEN.
+# code, sets up Go, lints, builds, and uploads artifacts/coverage. The Codecov
+# upload is tokenless (no CODECOV_TOKEN is passed) and best-effort
+# (fail_ci_if_error: false), so a rejected upload never fails CI; Codecov's PR
+# comments come from the Codecov GitHub App, not from GITHUB_TOKEN.
 permissions:
   contents: read
 
@@ -35,23 +36,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Check formatting
-        if: runner.os != 'Windows'
-        run: |
-          fmt_output=$(gofmt -l .)
-          if [ -n "$fmt_output" ]; then
-            echo "❌ Go files need formatting:"
-            echo "$fmt_output"
-            exit 1
-          fi
-          echo "✅ All files properly formatted"
 
       - name: Go vet
         run: go vet ./...
@@ -92,12 +84,16 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
+    # Not ubuntu-slim: on a cache miss pre-commit builds golangci-lint from
+    # source and then analyses cold, too slow for 1 vCPU and the 5m run.timeout.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -105,11 +101,27 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: v2.12.2
-          args: --timeout=5m
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml', 'go.mod') }}
+
+      # pre-commit is the lint contract: the same hooks as a local commit.
+      # go-test is skipped because the Test job already runs the suite.
+      # --show-diff-on-failure fails the job if a hook (golangci-lint-fmt,
+      # golangci-lint-full --fix) rewrites any file.
+      - name: pre-commit
+        env:
+          SKIP: go-test
+          UV_EXCLUDE_NEWER: 14 days
+        run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure --color=always
 
   build:
     name: Build
@@ -127,6 +139,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -158,6 +172,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -285,6 +301,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
