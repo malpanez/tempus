@@ -12,8 +12,13 @@
   "reviewers": ["@malpanez"],
   "schedule": ["before 4am on monday"],
   "timezone": "Europe/Madrid",
+  "minimumReleaseAge": "14 days",
+  "pre-commit": {
+    "enabled": true
+  },
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
+    "minimumReleaseAge": null,
     "labels": ["security"],
     "assignees": ["@malpanez"]
   },
