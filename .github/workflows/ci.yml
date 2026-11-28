@@ -93,9 +93,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Go
+        id: setup_go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -111,17 +113,48 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml', 'go.mod') }}
+          # Hooks build from their own go.mod: the key follows the hook config
+          # and the Go toolchain that builds them, not this module's deps.
+          key: pre-commit-${{ runner.os }}-go${{ steps.setup_go.outputs.go-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       # pre-commit is the lint contract: the same hooks as a local commit.
       # go-test is skipped because the Test job already runs the suite.
-      # --show-diff-on-failure fails the job if a hook (golangci-lint-fmt,
-      # golangci-lint-full --fix) rewrites any file.
+      # pre-commit itself fails when a hook (golangci-lint-fmt,
+      # golangci-lint-full --fix) rewrites a file; --show-diff-on-failure
+      # only prints that diff.
+      # The gitleaks hook scans staged changes only, so under --all-files in
+      # CI it scans nothing: the next step scans the commits under test.
       - name: pre-commit
         env:
           SKIP: go-test
           UV_EXCLUDE_NEWER: 14 days
         run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure --color=always
+
+      # Same gitleaks version as the pre-commit hook (v8.30.1), run through
+      # the Go module proxy and sumdb. Keep the two in sync.
+      - name: gitleaks (commits under test)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          args=(git --redact --no-banner)
+          case "${EVENT_NAME}" in
+            pull_request)
+              args+=("--log-opts=${PR_BASE_SHA}..${PR_HEAD_SHA}")
+              ;;
+            push)
+              if [[ "${PUSH_BEFORE_SHA}" =~ ^0+$ ]] || ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+                args+=("--log-opts=${HEAD_SHA}^!")
+              else
+                args+=("--log-opts=${PUSH_BEFORE_SHA}..${HEAD_SHA}")
+              fi
+              ;;
+          esac
+          go run github.com/zricethezav/gitleaks/v8@v8.30.1 "${args[@]}" .
 
   build:
     name: Build

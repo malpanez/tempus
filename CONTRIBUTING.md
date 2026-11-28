@@ -89,7 +89,9 @@ Enhancement suggestions are tracked as GitHub issues. When creating an enhanceme
 6. **Run the full test suite** before submitting:
    ```bash
    # Lint: golangci-lint fmt + run, gitleaks, go test. CI's Lint job runs
-   # these same hooks (except go-test, which the Test job covers)
+   # these same hooks (except go-test, which the Test job covers).
+   # Locally the gitleaks hook scans staged changes; in CI the Lint job also
+   # scans the PR/push commit range with the same gitleaks version.
    pre-commit install
    pre-commit run --all-files
 
