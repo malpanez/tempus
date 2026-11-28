@@ -114,6 +114,14 @@
       "matchCategories": ["golang"],
       "commitMessageTopic": "module {{depName}}",
       "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "description": "Go minor releases (1.26 -> 1.27) need approval; image and go.mod move in one PR",
+      "matchPackageNames": ["go", "golang"],
+      "matchDatasources": ["golang-version", "docker"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "Go toolchain minor",
+      "automerge": false
     }
   ],
   "prConcurrentLimit": 3,
