@@ -129,11 +129,12 @@
       "separateMinorPatch": true
     },
     {
-      "description": "Go patch releases: the golang image and the go.mod toolchain move in one PR (docker.yml asserts they match); the Dockerfile member keeps it out of automerge",
+      "description": "Go patch releases: the golang image and the go.mod toolchain move in one PR (docker.yml asserts they match). Not automerged: the two age on different clocks, so the PR can hold go.mod alone, and docker.yml is not a required check",
       "matchPackageNames": ["go", "golang"],
       "matchDatasources": ["golang-version", "docker"],
       "matchUpdateTypes": ["patch"],
-      "groupName": "Go toolchain patch"
+      "groupName": "Go toolchain patch",
+      "automerge": false
     }
   ],
   "prConcurrentLimit": 3,
