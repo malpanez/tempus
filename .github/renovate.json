@@ -29,13 +29,13 @@
       "autoReplaceStringTemplate": "# renovate: image={{{depName}}}:{{{newValue}}}\nFROM {{{depName}}}@{{{newDigest}}}"
     },
     {
-      "description": "trufflehog image run by the trufflehog action's version input",
+      "description": "trufflehog image (Docker Hub, same digest as GHCR, which gives Renovate no release timestamps) run by the trufflehog action's version input",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/security\\.yml$/"],
       "matchStrings": [
         "version: (?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
-      "depNameTemplate": "ghcr.io/trufflesecurity/trufflehog",
+      "depNameTemplate": "trufflesecurity/trufflehog",
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
     },
@@ -48,10 +48,10 @@
       "datasourceTemplate": "pypi"
     },
     {
-      "description": "gitleaks run through go run in CI; same depName and datasource as the pre-commit hook so both match one group",
+      "description": "gitleaks installed through go install in CI; same depName and datasource as the pre-commit hook so both match one group",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
-      "matchStrings": ["go run github\\.com/zricethezav/gitleaks/v8@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "matchStrings": ["github\\.com/zricethezav/gitleaks/v8@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
       "depNameTemplate": "gitleaks/gitleaks",
       "datasourceTemplate": "github-tags"
     }
@@ -90,7 +90,7 @@
     },
     {
       "description": "Bump the trufflehog action and the image it runs in one PR",
-      "matchPackageNames": ["trufflesecurity/trufflehog", "ghcr.io/trufflesecurity/trufflehog"],
+      "matchPackageNames": ["trufflesecurity/trufflehog"],
       "groupName": "trufflehog"
     },
     {
@@ -100,7 +100,7 @@
       "enabled": false
     },
     {
-      "description": "Bump the gitleaks pre-commit hook and the CI go run pin in one PR",
+      "description": "Bump the gitleaks pre-commit hook and the CI go install pin in one PR",
       "matchPackageNames": ["gitleaks/gitleaks"],
       "groupName": "gitleaks"
     },
@@ -121,6 +121,18 @@
       "matchDatasources": ["golang-version", "docker"],
       "matchUpdateTypes": ["minor"],
       "groupName": "Go toolchain minor",
+      "automerge": false
+    },
+    {
+      "description": "Keep Go patch updates flowing while a Go minor PR waits for approval",
+      "matchPackageNames": ["go", "golang"],
+      "matchDatasources": ["golang-version", "docker"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Dockerfile base images are built by no PR check (only release.yml builds them), so a green PR proves nothing: review them before merge",
+      "matchFileNames": ["Dockerfile"],
+      "matchDatasources": ["docker"],
       "automerge": false
     }
   ],
