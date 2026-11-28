@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -646,6 +647,39 @@ func TestValidateOutputDir_Valid(t *testing.T) {
 	dir := t.TempDir()
 	if err := ValidateOutputDir(dir); err != nil {
 		t.Errorf("ValidateOutputDir(%q) unexpected error: %v", dir, err)
+	}
+}
+
+func TestValidateOutputDir_LeavesNoProbeFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := ValidateOutputDir(dir); err != nil {
+		t.Fatalf("ValidateOutputDir(%q) unexpected error: %v", dir, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("probe file left behind: %v", entries)
+	}
+}
+
+func TestValidateOutputDir_ProbeRemovalFails(t *testing.T) {
+	orig := removeProbeFile
+	t.Cleanup(func() { removeProbeFile = orig })
+	sentinel := errors.New("remove denied")
+	removeProbeFile = func(name string) error {
+		if err := orig(name); err != nil {
+			return err
+		}
+		return sentinel
+	}
+	err := ValidateOutputDir(t.TempDir())
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("expected wrapped sentinel error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "removing writability probe") {
+		t.Errorf("unexpected message: %v", err)
 	}
 }
 
