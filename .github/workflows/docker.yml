@@ -1,0 +1,113 @@
+name: Docker
+
+# Builds and smoke-tests the image on PRs that change its inputs. release.yml
+# builds and pushes it only on a tag, so without this check a Renovate bump of
+# the Dockerfile base images merges unbuilt. Path-filtered, so it cannot be a
+# required check: a PR that skips it would wait forever on "Expected".
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - go.mod
+      - go.sum
+      - '**/*.go'
+      # go:embed data (internal/i18n/locales, internal/timezone/data)
+      - 'internal/**'
+      - 'locales/**'
+      - 'timezones/**'
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: docker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and smoke-test image
+    # Not ubuntu-slim: it has no Docker daemon.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    env:
+      IMAGE: tempus:ci
+      VERSION: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # No setup-buildx-action: its docker-container driver pulls
+      # moby/buildkit by a moving tag. The runner's default docker driver
+      # builds a single platform and loads it without pulling a builder image.
+
+      # release.yml builds linux/amd64 and linux/arm64; only amd64 is built
+      # here, so check that every base digest is an index that still serves both.
+      - name: Check base images are multi-arch
+        run: |
+          set -euo pipefail
+          mapfile -t REFS < <(awk 'toupper($1) == "FROM" { for (i = 2; i <= NF; i++) if ($i !~ /^--/) { print $i; break } }' Dockerfile)
+          [ "${#REFS[@]}" -gt 0 ] || { echo "::error::no FROM line in Dockerfile"; exit 1; }
+          for REF in "${REFS[@]}"; do
+            RAW=$(docker buildx imagetools inspect --raw "$REF") || { echo "::error::cannot inspect $REF"; exit 1; }
+            PLATFORMS=$(jq -r '.manifests[]?.platform | select(. != null) | "\(.os)/\(.architecture)"' <<<"$RAW" | sort -u)
+            for WANT in linux/amd64 linux/arm64; do
+              grep -qx "$WANT" <<<"$PLATFORMS" || { echo "::error::$REF does not serve $WANT"; exit 1; }
+            done
+            echo "$REF: $(tr '\n' ' ' <<<"$PLATFORMS")"
+          done
+
+      - name: Build image (linux/amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          build-args: |
+            VERSION=${{ env.VERSION }}
+          tags: ${{ env.IMAGE }}
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          GOT=$(docker run --rm "$IMAGE" version)
+          [ "$GOT" = "tempus $VERSION" ] || { echo "::error::version printed '$GOT', want 'tempus $VERSION'"; exit 1; }
+          echo "version: $GOT"
+
+          USER_NAME=$(docker image inspect --format '{{.Config.User}}' "$IMAGE")
+          [ "$USER_NAME" = "tempus" ] || { echo "::error::image runs as '$USER_NAME', want 'tempus'"; exit 1; }
+
+          docker run --rm "$IMAGE" --help >/dev/null
+          docker run --rm "$IMAGE" timezone info Europe/Madrid
+          docker run --rm --entrypoint sh "$IMAGE" -euc '
+            tempus create "Smoke test" --start "2026-01-15 10:00" --duration 30m \
+              --start-tz Europe/Madrid --output /tmp/smoke.ics
+            tempus lint /tmp/smoke.ics'
+
+      - name: Binary Go version matches go.mod toolchain
+        run: |
+          set -euo pipefail
+          WANT=$(go mod edit -json | jq -r '.Toolchain // empty')
+          [ -n "$WANT" ] || { echo "::error::go.mod has no toolchain line"; exit 1; }
+          CID=$(docker create "$IMAGE")
+          docker cp "$CID:/usr/local/bin/tempus" "$RUNNER_TEMP/tempus"
+          docker rm "$CID" >/dev/null
+          GOT=$(go version "$RUNNER_TEMP/tempus" | awk '{ print $2 }')
+          [ "$GOT" = "$WANT" ] || { echo "::error::binary built with $GOT, go.mod toolchain is $WANT"; exit 1; }
+          echo "binary Go version: $GOT"

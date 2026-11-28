@@ -108,7 +108,7 @@
       "postUpdateOptions": ["gomodTidy"]
     },
     {
-      "description": "Dockerfile base images are built by no PR check (only release.yml builds them), so a green PR proves nothing: review them before merge. Own group so the automerged non-major group is not held back; placed before the Go-minor rule so a golang minor still joins it",
+      "description": "Dockerfile base images: docker.yml builds and smoke-tests them on PRs, but it is path-filtered and not a required check, so platform automerge would not wait for it; review them before merge. Own group so the automerged non-major group is not held back; placed before the Go-minor rule so a golang minor still joins it",
       "matchFileNames": ["Dockerfile"],
       "matchDatasources": ["docker"],
       "groupName": "Dockerfile base images",
@@ -127,6 +127,14 @@
       "matchPackageNames": ["go", "golang"],
       "matchDatasources": ["golang-version", "docker"],
       "separateMinorPatch": true
+    },
+    {
+      "description": "Go patch releases: the golang image and the go.mod toolchain move in one PR (docker.yml asserts they match). Not automerged: the two age on different clocks, so the PR can hold go.mod alone, and docker.yml is not a required check",
+      "matchPackageNames": ["go", "golang"],
+      "matchDatasources": ["golang-version", "docker"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "Go toolchain patch",
+      "automerge": false
     }
   ],
   "prConcurrentLimit": 3,
