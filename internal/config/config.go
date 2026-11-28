@@ -316,7 +316,7 @@ func ValidateOutputDir(dir string) error {
 	probe := f.Name()
 	closeErr := f.Close()
 	if err := removeProbeFile(probe); err != nil {
-		return fmt.Errorf("removing writability probe in %q: %w", dir, err)
+		return fmt.Errorf("directory %q is writable, but tempus could not delete its test file %q: %w", dir, probe, err)
 	}
 	if closeErr != nil {
 		return fmt.Errorf("closing writability probe in %q: %w", dir, closeErr)
