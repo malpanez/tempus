@@ -5,6 +5,49 @@ All notable changes to Tempus are documented here. The format follows
 adheres to [Semantic Versioning](https://semver.org/) (0.x: minor bumps may
 include breaking changes, listed explicitly below).
 
+## [v0.7.1] - 2026-11-28
+
+### Security
+
+- **Go 1.26.11.** Release binaries and the container image are built with
+  Go 1.26.11, fixing GO-2026-6859 (net/http) and the older standard-library
+  advisories that `govulncheck -mode=binary` reports against the v0.7.0
+  binaries (built with Go 1.26.8). `golang.org/x/text` is at v0.41.0.
+- **Container image.** The builder is `golang:1.26.11-alpine` (the previous
+  digest ignored go.mod's toolchain line and stayed on 1.26.8) and the
+  runtime base moves from `alpine:3.21` (end of life 2026-11-01) to
+  `alpine:3.24`. Both are pinned by digest.
+- **CI/CD supply chain.** Every GitHub Action is pinned by commit SHA and
+  the JavaScript actions run on Node 24; gosec and TruffleHog moved from
+  branch commits to releases, and the TruffleHog image is pinned by digest.
+  Release jobs no
+  longer persist checkout credentials, take tag-derived values through
+  `env:` instead of interpolating them into scripts, and skip the setup-go
+  cache. The buildkit image that builds the release container is pinned by
+  digest. Renovate waits 14 days before proposing a release (security fixes
+  excepted).
+- **Secret scanning.** gitleaks runs as a pre-commit hook and, in CI, the
+  Lint job scans the commits under test.
+
+### Fixed
+
+- **Installer.** `scripts/install.bash` requested an asset name no release
+  publishes, so it saved the 404 page, installed it as `tempus` and reported
+  success. It now downloads the release archive and its `.sha256`, verifies
+  the checksum, installs the binary with mode 0755, and refuses non-HTTPS
+  transfers (`curl --proto =https --tlsv1.2 -f`).
+- **`tempus init` output directory check.** A failure to clean up the
+  writability probe file is now reported, rejecting the directory with a
+  message naming the `.tempus-test-*` file, instead of being ignored.
+
+### Changed
+
+- Lint in CI runs the same pre-commit hooks as a local commit
+  (golangci-lint v2.15.0, which supports Go 1.27).
+- Pull requests that touch the image now build it and smoke-test it
+  (`version`, `timezone info`, `create` + `lint`), and check that the binary
+  was built with go.mod's toolchain.
+
 ## [v0.7.0] - 2026-09-08
 
 ### Security
