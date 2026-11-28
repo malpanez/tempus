@@ -69,7 +69,7 @@ func BuildBinary(dir, repoRoot string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("locating go toolchain: %w", err)
 	}
-	cmd := exec.Command(goBin, args...)
+	cmd := exec.Command(goBin, args...) // #nosec G204 -- goBin is the go toolchain from exec.LookPath, args are fixed build flags; test harness only
 	cmd.Dir = repoRoot
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("building tempus: %v\n%s", err, out)
@@ -89,7 +89,7 @@ type Result struct {
 // variables are scrubbed unless explicitly passed in extraEnv.
 func RunCLI(t *testing.T, bin, workDir string, extraEnv []string, stdin string, args ...string) Result {
 	t.Helper()
-	cmd := exec.Command(bin, args...)
+	cmd := exec.Command(bin, args...) // #nosec G204 -- bin is the tempus binary built by BuildBinary, args come from test cases; test harness only
 	cmd.Dir = workDir
 	env := []string{
 		"HOME=" + workDir,

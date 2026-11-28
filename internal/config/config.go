@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -313,10 +314,15 @@ func ValidateOutputDir(dir string) error {
 	if err != nil {
 		return fmt.Errorf("directory %q does not exist or is not writable", dir)
 	}
-	f.Close()           //nolint:errcheck // writability probe cleanup, result irrelevant
-	os.Remove(f.Name()) //nolint:errcheck // writability probe cleanup, result irrelevant
+	probe := f.Name()
+	closeErr := f.Close()
+	if err := errors.Join(closeErr, removeProbeFile(probe)); err != nil {
+		return fmt.Errorf("directory %q is writable, but tempus could not clean up its test file %q: %w", dir, probe, err)
+	}
 	return nil
 }
+
+var removeProbeFile = os.Remove
 
 // DetectTimezone returns the system timezone or "UTC" as fallback.
 func DetectTimezone() string {
