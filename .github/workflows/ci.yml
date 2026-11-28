@@ -12,9 +12,10 @@ on:
   workflow_dispatch:
 
 # Least privilege: every job in this workflow is read-only. It only checks out
-# code, sets up Go, lints, builds, and uploads artifacts/coverage — codecov
-# authenticates with CODECOV_TOKEN and its PR comments come from the Codecov
-# GitHub App, not from GITHUB_TOKEN.
+# code, sets up Go, lints, builds, and uploads artifacts/coverage. The Codecov
+# upload is tokenless (no CODECOV_TOKEN is passed) and best-effort
+# (fail_ci_if_error: false), so a rejected upload never fails CI; Codecov's PR
+# comments come from the Codecov GitHub App, not from GITHUB_TOKEN.
 permissions:
   contents: read
 
@@ -34,24 +35,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Check formatting
-        if: runner.os != 'Windows'
-        run: |
-          fmt_output=$(gofmt -l .)
-          if [ -n "$fmt_output" ]; then
-            echo "❌ Go files need formatting:"
-            echo "$fmt_output"
-            exit 1
-          fi
-          echo "✅ All files properly formatted"
 
       - name: Go vet
         run: go vet ./...
@@ -74,7 +66,7 @@ jobs:
 
       - name: Upload coverage artifact
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-slim'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-profile
           path: |
@@ -83,7 +75,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-slim'
-        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./.coverage/profile.out,./.coverage/e2e.out
           flags: unittests
@@ -92,24 +84,91 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
+    # Not ubuntu-slim: on a cache miss pre-commit builds golangci-lint from
+    # source and then analyses cold, too slow for 1 vCPU and the 5m run.timeout.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        id: setup_go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
+          # Own cache key, so the saved build cache includes the gitleaks tool.
+          cache-dependency-path: |
+            go.sum
+            tools/gitleaks/go.sum
 
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: v2.12.2
-          args: --timeout=5m
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          # Hooks build from their own go.mod: the key follows the hook config
+          # and the Go toolchain that builds them, not this module's deps.
+          key: pre-commit-${{ runner.os }}-go${{ steps.setup_go.outputs.go-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      # pre-commit is the lint contract: the same hooks as a local commit.
+      # go-test is skipped because the Test job already runs the suite.
+      # pre-commit itself fails when a hook (golangci-lint-fmt,
+      # golangci-lint-full --fix) rewrites a file; --show-diff-on-failure
+      # only prints that diff.
+      # The gitleaks hook scans staged changes only, so under --all-files in
+      # CI it scans nothing: the next step scans the commits under test.
+      - name: pre-commit
+        env:
+          SKIP: go-test
+          UV_EXCLUDE_NEWER: 14 days
+        run: uvx --no-build pre-commit@4.7.0 run --all-files --show-diff-on-failure --color=always
+
+      - name: gitleaks (commits under test)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          args=(git --redact --no-banner)
+          case "${EVENT_NAME}" in
+            pull_request)
+              git cat-file -e "${PR_BASE_SHA}^{commit}"
+              git cat-file -e "${PR_HEAD_SHA}^{commit}"
+              args+=("--log-opts=${PR_BASE_SHA}..${PR_HEAD_SHA}")
+              ;;
+            push)
+              git cat-file -e "${HEAD_SHA}^{commit}"
+              if [[ "${PUSH_BEFORE_SHA}" =~ ^0+$ ]] || ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+                if git cat-file -e "${HEAD_SHA}^1^{commit}" 2>/dev/null; then
+                  args+=("--log-opts=${HEAD_SHA}^1..${HEAD_SHA}")
+                else
+                  args+=("--log-opts=${HEAD_SHA}^!")
+                fi
+              else
+                args+=("--log-opts=${PUSH_BEFORE_SHA}..${HEAD_SHA}")
+              fi
+              ;;
+            *)
+              # schedule, workflow_dispatch: no commit range, scan all history
+              ;;
+          esac
+          # Pinned and hash-checked by tools/gitleaks/go.mod and go.sum;
+          # Renovate's gitleaks group bumps that module and the pre-commit hook together.
+          go tool -modfile=tools/gitleaks/go.mod gitleaks "${args[@]}" .
 
   build:
     name: Build
@@ -126,10 +185,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
@@ -157,10 +218,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
@@ -284,16 +347,18 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Download coverage artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-profile
           path: .coverage
@@ -315,7 +380,7 @@ jobs:
           echo "✅ Coverage ${total_coverage}% meets threshold ${threshold}%"
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-report
           path: coverage.txt

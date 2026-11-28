@@ -53,3 +53,4 @@ my_*.ics
 .planning/
 .venv/
 .coverage/
+tools/

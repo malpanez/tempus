@@ -12,6 +12,42 @@
   "reviewers": ["@malpanez"],
   "schedule": ["before 4am on monday"],
   "timezone": "Europe/Madrid",
+  "minimumReleaseAge": "14 days",
+  "pre-commit": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "description": "Dockerfile: digest-only FROM, tag recorded in the preceding '# renovate: image=' comment",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: image=(?<depName>[^:\\s]+):(?<currentValue>\\S+)\\nFROM [^@\\s]+@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "autoReplaceStringTemplate": "# renovate: image={{{depName}}}:{{{newValue}}}\nFROM {{{depName}}}@{{{newDigest}}}"
+    },
+    {
+      "description": "trufflehog image (Docker Hub, same digest as GHCR, which gives Renovate no release timestamps) run by the trufflehog action's version input",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/security\\.yml$/"],
+      "matchStrings": [
+        "version: (?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "trufflesecurity/trufflehog",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "description": "pre-commit run through uvx in CI",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["uvx --no-build pre-commit@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "pre-commit",
+      "datasourceTemplate": "pypi"
+    }
+  ],
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "labels": ["security"],
@@ -45,15 +81,52 @@
       "pinDigests": true
     },
     {
+      "description": "Bump the trufflehog action and the image it runs in one PR",
+      "matchPackageNames": ["trufflesecurity/trufflehog"],
+      "groupName": "trufflehog"
+    },
+    {
+      "description": "Dockerfile FROM lines are digest-only, which the dockerfile manager would bump to the 'latest' tag; the Dockerfile regex manager owns them",
+      "matchManagers": ["dockerfile"],
+      "matchDatasources": ["docker"],
+      "enabled": false
+    },
+    {
       "description": "Group Go module updates",
       "matchDatasources": ["go"],
       "groupName": "Go modules",
       "separateMajorMinor": true
     },
     {
+      "description": "Bump the gitleaks pre-commit hook and the CI go tool module (tools/gitleaks) in one PR; after the Go modules rule so this groupName wins",
+      "matchPackageNames": ["gitleaks/gitleaks", "github.com/zricethezav/gitleaks/v8"],
+      "groupName": "gitleaks"
+    },
+    {
       "matchCategories": ["golang"],
       "commitMessageTopic": "module {{depName}}",
       "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "description": "Dockerfile base images are built by no PR check (only release.yml builds them), so a green PR proves nothing: review them before merge. Own group so the automerged non-major group is not held back; placed before the Go-minor rule so a golang minor still joins it",
+      "matchFileNames": ["Dockerfile"],
+      "matchDatasources": ["docker"],
+      "groupName": "Dockerfile base images",
+      "automerge": false
+    },
+    {
+      "description": "Go minor releases (1.26 -> 1.27) need approval; image and go.mod move in one PR",
+      "matchPackageNames": ["go", "golang"],
+      "matchDatasources": ["golang-version", "docker"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "Go toolchain minor",
+      "automerge": false
+    },
+    {
+      "description": "Keep Go patch updates flowing while a Go minor PR waits for approval",
+      "matchPackageNames": ["go", "golang"],
+      "matchDatasources": ["golang-version", "docker"],
+      "separateMinorPatch": true
     }
   ],
   "prConcurrentLimit": 3,
