@@ -678,7 +678,7 @@ func TestValidateOutputDir_ProbeRemovalFails(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("expected wrapped sentinel error, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "could not delete its test file") {
+	if !strings.Contains(err.Error(), "could not clean up its test file") {
 		t.Errorf("unexpected message: %v", err)
 	}
 }
