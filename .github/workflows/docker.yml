@@ -6,6 +6,7 @@ name: Docker
 # required check: a PR that skips it would wait forever on "Expected".
 on:
   pull_request:
+    branches: [main]
     paths:
       - Dockerfile
       - .dockerignore
@@ -50,19 +51,20 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # No setup-buildx-action: its docker-container driver pulls
+      # moby/buildkit by a moving tag. The runner's default docker driver
+      # builds a single platform and loads it without pulling a builder image.
 
       # release.yml builds linux/amd64 and linux/arm64; only amd64 is built
       # here, so check that every base digest is an index that still serves both.
       - name: Check base images are multi-arch
         run: |
           set -euo pipefail
-          mapfile -t REFS < <(awk '$1 == "FROM" { print $2 }' Dockerfile)
+          mapfile -t REFS < <(awk 'toupper($1) == "FROM" { for (i = 2; i <= NF; i++) if ($i !~ /^--/) { print $i; break } }' Dockerfile)
           [ "${#REFS[@]}" -gt 0 ] || { echo "::error::no FROM line in Dockerfile"; exit 1; }
           for REF in "${REFS[@]}"; do
-            PLATFORMS=$(docker buildx imagetools inspect --raw "$REF" \
-              | jq -r '.manifests[]?.platform | select(. != null) | "\(.os)/\(.architecture)"' | sort -u)
+            RAW=$(docker buildx imagetools inspect --raw "$REF") || { echo "::error::cannot inspect $REF"; exit 1; }
+            PLATFORMS=$(jq -r '.manifests[]?.platform | select(. != null) | "\(.os)/\(.architecture)"' <<<"$RAW" | sort -u)
             for WANT in linux/amd64 linux/arm64; do
               grep -qx "$WANT" <<<"$PLATFORMS" || { echo "::error::$REF does not serve $WANT"; exit 1; }
             done
