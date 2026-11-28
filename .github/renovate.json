@@ -16,9 +16,48 @@
   "pre-commit": {
     "enabled": true
   },
+  "customManagers": [
+    {
+      "description": "Dockerfile: digest-only FROM, tag recorded in the preceding '# renovate: image=' comment",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: image=(?<depName>[^:\\s]+):(?<currentValue>\\S+)\\nFROM [^@\\s]+@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "autoReplaceStringTemplate": "# renovate: image={{{depName}}}:{{{newValue}}}\nFROM {{{depName}}}@{{{newDigest}}}"
+    },
+    {
+      "description": "trufflehog image run by the trufflehog action's version input",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/security\\.yml$/"],
+      "matchStrings": [
+        "version: (?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "ghcr.io/trufflesecurity/trufflehog",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "description": "pre-commit run through uvx in CI",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["uvx pre-commit@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "pre-commit",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "description": "gitleaks run through go run in CI; same depName and datasource as the pre-commit hook so both match one group",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["go run github\\.com/zricethezav/gitleaks/v8@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "gitleaks/gitleaks",
+      "datasourceTemplate": "github-tags"
+    }
+  ],
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "minimumReleaseAge": null,
     "labels": ["security"],
     "assignees": ["@malpanez"]
   },
@@ -48,6 +87,22 @@
       "groupName": "GitHub Actions",
       "automerge": true,
       "pinDigests": true
+    },
+    {
+      "description": "Bump the trufflehog action and the image it runs in one PR",
+      "matchPackageNames": ["trufflesecurity/trufflehog", "ghcr.io/trufflesecurity/trufflehog"],
+      "groupName": "trufflehog"
+    },
+    {
+      "description": "Dockerfile FROM lines are digest-only, which the dockerfile manager would bump to the 'latest' tag; the Dockerfile regex manager owns them",
+      "matchManagers": ["dockerfile"],
+      "matchDatasources": ["docker"],
+      "enabled": false
+    },
+    {
+      "description": "Bump the gitleaks pre-commit hook and the CI go run pin in one PR",
+      "matchPackageNames": ["gitleaks/gitleaks"],
+      "groupName": "gitleaks"
     },
     {
       "description": "Group Go module updates",

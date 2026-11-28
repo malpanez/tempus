@@ -1,9 +1,10 @@
 # Build stage
-# Pins golang:1.26.11-alpine (GOLANG_VERSION=1.26.11, built 2026-11-10).
-# Digest resolved 2026-11-28 from the multi-arch manifest index (serves
-# linux/amd64 and linux/arm64, both required by release.yml). Digest-only
-# (no tag) per SonarCloud S6596 — a tag+digest combo is flagged as
-# redundant since the digest alone is what's pulled.
+# FROM lines are digest-only (no tag) per SonarCloud S6596, which flags a
+# tag+digest combo as redundant. The `# renovate:` line above each FROM
+# records the tag the digest was resolved from; Renovate's regex manager
+# (.github/renovate.json) updates both together. Digests are multi-arch
+# manifest indexes (linux/amd64 + linux/arm64, both required by release.yml).
+# renovate: image=golang:1.26.11-alpine
 FROM golang@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS builder
 
 # Version injected at build time (release.yml passes --build-arg VERSION=vX.Y.Z)
@@ -27,10 +28,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o tempus .
 
 # Final stage
-# Pins alpine:3.24 (built 2026-11-05; 3.21 reached EOL 2026-11-01).
-# Digest resolved 2026-11-28 from the multi-arch manifest index (serves
-# linux/amd64 and linux/arm64, both required by release.yml).
-# Digest-only (no tag) per SonarCloud S6596.
+# renovate: image=alpine:3.24
 FROM alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # Install dependencies, create user, and set up directories in one layer
