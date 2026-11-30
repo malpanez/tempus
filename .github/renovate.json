@@ -77,16 +77,22 @@
       "automerge": true
     },
     {
-      "description": "Require approval for major updates",
-      "matchUpdateTypes": ["major"],
-      "automerge": false
-    },
-    {
       "description": "Group GitHub Actions updates",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions",
-      "automerge": true,
+      "automerge": true
+    },
+    {
+      "description": "Pin action references (uses:) by digest; not version inputs such as setup-uv's version:, which take a version string and otherwise collide with the version bump",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action", "workflow"],
       "pinDigests": true
+    },
+    {
+      "description": "Major updates wait for approval on the Dependency Dashboard before a branch or PR is created, and are never automerged; placed after the GitHub Actions rule so its automerge does not apply to action majors",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Bump the trufflehog action and the image it runs in one PR",
