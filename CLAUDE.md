@@ -11,7 +11,7 @@ Tempus es una CLI en Go para generar ficheros ICS (RFC 5545) diseñada específi
 
 - **Compatibilidad**: No romper la API de comandos existente — flags y outputs deben mantenerse
 - **Tests**: Coverage no debe bajar del 79% — cada cambio debe mantener o mejorar tests
-- **Go modules**: Mantener `go.mod` limpio — no añadir dependencias innecesarias (`survey` ya está como dep)
+- **Go modules**: Mantener `go.mod` limpio — no añadir dependencias innecesarias (`huh` ya está como dep)
 - **RFC 5545**: Todos los ICS generados deben seguir siendo válidos — `tempus lint` como gate
 - **Sin vendor lock-in**: Herramienta offline, sin deps de APIs externas de calendario
 <!-- GSD:project-end -->
@@ -19,43 +19,20 @@ Tempus es una CLI en Go para generar ficheros ICS (RFC 5545) diseñada específi
 <!-- GSD:stack-start source:research/STACK.md -->
 ## Technology Stack
 
-## Go CLI Project Structure (2025)
-- Do NOT use `cobra-cli init` scaffolding -- it generates a `cmd/` package (not `cmd/appname/`) with a flat structure that does not scale well.
-- Do NOT create a `pkg/` directory -- this is for libraries, not CLIs.
-- Do NOT split too granularly -- a package with one 30-line file is over-engineering. Group by domain, not by file count.
-## Cobra Command Packaging Patterns
-### Pattern: Command Factory Functions
-- Testable: you can call `runCreate()` directly in tests with fake options
-- No globals: config is injected, not imported from a singleton
-- Flag parsing is co-located with the command definition
-- `gh` CLI uses this exact pattern at scale (~100 commands)
-### Pattern: Root Command Assembly
-### Pattern: Subcommand Groups (not needed yet)
-### Migration without breaking public API
-## i18n Patterns in Go CLIs
-### Current state in Tempus
-### Standard patterns in the ecosystem
-- Message catalogs in TOML/JSON/YAML
-- Pluralization support (CLDR rules)
-- `go generate` for extracting translation keys
-- Used by Hugo, Mattermost
-- Tempus does NOT need this -- the current homegrown system is sufficient for a CLI with ~50-80 message keys
-- Low-level: message catalogs, plural forms, number/date formatting
-- Good for complex localization (currency, dates, collation)
-- Overkill for Tempus's use case (translating CLI messages)
-- Simple, explicit, easy to audit
-- No magic, no code generation
-- Limitation: no pluralization, no interpolation beyond `fmt.Sprintf`
-- Perfectly adequate for a CLI tool
-### Recommendation for Tempus
-## Viper + Env Vars Pattern
-### The problem
-### The correct pattern
-- `SetEnvPrefix("TEMPUS")` makes Viper look for `TEMPUS_*` env vars
-- `AutomaticEnv()` enables automatic env var binding
-- `SetEnvKeyReplacer` maps config keys like `output_dir` to `TEMPUS_OUTPUT_DIR`
-- Env vars override config file values but NOT command-line flags
-### What to expose as env vars
+### Layout
+- `main.go` is a thin entry point; commands live in `internal/cli/`, domain code in the other `internal/` packages. There is no `pkg/` directory: tempus is a CLI, not a library.
+- Do not use `cobra-cli init` scaffolding: it generates a flat `cmd/` package that does not match this layout.
+- Group packages by domain, not by file count: a package holding one 30-line file is too granular.
+
+### Cobra commands
+Each command is built by a `NewXxxCmd(app *App)` factory in `internal/cli/`: dependencies come in through `App` (no globals), flags are defined next to the command, and the `run*` functions are callable from tests with a test `App` and command.
+
+### i18n
+Keep the homegrown catalog in `internal/i18n`, with no go-i18n or x/text migration. The CLI has about 130 keys per locale and needs no pluralization; a parity test keeps the locales in sync.
+
+### Env vars
+`internal/config/config.go` binds `TEMPUS_*` env vars through Viper (`SetEnvPrefix`, `AutomaticEnv`, key replacer). Env overrides the config file, not command-line flags.
+
 | Env Var | Config Key | Type |
 |---------|-----------|------|
 | `TEMPUS_TIMEZONE` | `timezone` | string |
@@ -63,56 +40,10 @@ Tempus es una CLI en Go para generar ficheros ICS (RFC 5545) diseñada específi
 | `TEMPUS_OUTPUT_DIR` | `output_dir` | string |
 | `TEMPUS_DATE_FORMAT` | `date_format` | string |
 | `TEMPUS_TIME_FORMAT` | `time_format` | string |
-## Interactive Prompts (Survey/alternatives)
-### AlecAivazis/survey/v2 -- current dependency
-- **Status:** The repository was archived in late 2023. No new releases since v2.3.7 (the version in `go.mod`).
-- **Works fine for now:** It compiles, it functions, terminal support is adequate.
-- **Risk:** No security patches, no bug fixes, no new terminal support. The `golang.org/x/term` dependency is pinned to an old version (visible in go.mod: `v0.0.0-20210927222741`).
-- **Current usage in Tempus:** Minimal -- only one `survey.Confirm` call in `main.go` line 168. The `internal/prompts/` package uses raw `bufio.Scanner`, not survey at all.
-### Alternatives
-- Active development (Charm ecosystem: bubbletea, lipgloss, huh)
-- Modern terminal UI, accessibility features
-- Form-based API that maps well to Tempus's `--interactive` needs
-- Theming support (relevant for neurodivergent-friendly high contrast)
-- Example:
-- Full TUI framework (Elm architecture)
-- Overkill for forms/prompts, but the foundation `huh` builds on
-- Use directly only if you need custom interactive widgets
-- Still works, minimal maintenance
-- Less capable than both survey and huh
-- No reason to choose this over huh
-### Recommendation
-- survey is archived with known terminal issues
-- huh is actively maintained by the Charm team (well-funded, Go-focused)
-- huh's form API maps directly to Tempus's need: multi-field input for event creation
-- Accessibility features align with neurodivergent target audience
-- The Charm ecosystem (lipgloss for styling, huh for forms) is the clear community standard for Go CLI UX in 2025
-- Only one `survey.Confirm` call exists -- replace with `huh.NewConfirm()`
-- The `internal/prompts/` package already abstracts user input -- add huh behind this interface
-- Remove `survey/v2` from `go.mod` after migration
-# After migration:
-## Confidence Levels
-| Section | Confidence | Rationale |
-|---------|-----------|-----------|
-| Go CLI Project Structure | **HIGH** | Patterns are well-established (gh, kubectl, cobra docs). Go project layout has been stable since 2019. Verified against actual codebase structure. |
-| Cobra Command Packaging | **HIGH** | Standard patterns used by gh CLI (open source, auditable). Factory function pattern is the dominant approach in every major Go CLI. |
-| i18n Patterns | **MEDIUM** | Recommendation to keep current system is sound. Could not verify latest go-i18n features via web. The "don't migrate" recommendation holds regardless. |
-| Viper + Env Vars | **HIGH** | Viper's API is stable and well-documented. Confirmed no `AutomaticEnv` call exists in codebase (verified via grep). Pattern is standard Cobra+Viper. |
-| Interactive Prompts (survey) | **MEDIUM** | Survey archival is well-known (happened 2023). Huh recommendation is based on Charm ecosystem dominance in Go TUI space. Could not verify latest huh release version via web -- confirm before adding dependency. |
-### Verification needed before implementation
+
+### Interactive prompts
+The wizards (`init`, `create -i`, `quick`) use `charmbracelet/huh`. Only `create -i` is covered end to end through a PTY harness (`internal/testutil/golden/wizard_pty_test.go`, `TERM=dumb` forces accessible mode); `init` and `quick` have no PTY test.
 <!-- GSD:stack-end -->
-
-<!-- GSD:conventions-start source:CONVENTIONS.md -->
-## Conventions
-
-Conventions not yet established. Will populate as patterns emerge during development.
-<!-- GSD:conventions-end -->
-
-<!-- GSD:architecture-start source:ARCHITECTURE.md -->
-## Architecture
-
-Architecture not yet mapped. Follow existing patterns found in the codebase.
-<!-- GSD:architecture-end -->
 
 <!-- GSD:workflow-start source:GSD defaults -->
 ## GSD Workflow Enforcement
